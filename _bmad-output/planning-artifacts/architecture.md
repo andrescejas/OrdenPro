@@ -1,518 +1,194 @@
 ---
 stepsCompleted: [1, 2, 3, 4, 5, 6, 7, 8]
 inputDocuments:
-  - "_bmad-output/planning-artifacts/prds/prd-TallerMec-2026-06-22/prd.md"
-  - "_bmad-output/planning-artifacts/prds/prd-TallerMec-2026-06-22/addendum.md"
-  - "docs/Brief_TallerFlow_BMAD.md"
-  - "docs/plantilla-arquitectura-look-and-feel.md"
-  - "docs/Mercedez-Benz C250 NHU827-Radiador-tren delantero-correa.pdf"
-  - "docs/Orden de trabajo taller (1).pdf"
-  - "_bmad-output/scratch/mercedes.txt"
-  - "_bmad-output/scratch/orden_1.txt"
-workflowType: "architecture"
-project_name: "TallerFlow"
-user_name: "Andres"
-date: "2026-06-23"
-status: "complete"
+  - "docs/Brief_Tecnico_SaaS_Multisectorial.md"
+  - "_bmad-output/planning-artifacts/prds/prd-SaaSMultisectorial-2026-06-28/prd.md"
+  - "_bmad-output/planning-artifacts/ux/ux-SaaSMultisectorial-2026-07-04/DESIGN.md"
+  - "_bmad-output/planning-artifacts/ux/ux-SaaSMultisectorial-2026-07-04/EXPERIENCE.md"
+workflowType: 'architecture'
+lastStep: 8
+status: 'complete'
+completedAt: '2026-07-06'
+project_name: 'SaaSMultisectorial'
+user_name: 'Andres'
+date: '2026-07-06'
 ---
 
-# Architecture Decision Document - TallerFlow
+# Architecture Decision Document
 
-## 1. Executive Summary
+_This document builds collaboratively through step-by-step discovery. Sections are appended as we work through each architectural decision together._
 
-TallerFlow sera una aplicacion SaaS multi-tenant para talleres mecanicos, orientada a reemplazar ordenes en papel, planillas y comunicacion informal por un flujo trazable de Ordenes de Trabajo (OT), historial longitudinal por patente, interfaz movil para mecanicos e integracion controlada con Gemini para reportes y recordatorios.
+## Project Context Analysis
 
-La arquitectura elegida prioriza:
+### Requirements Overview
 
-- Aislamiento estricto por `taller_id`.
-- Reglas de negocio centralizadas en backend.
-- Historial inmutable al cerrar una OT.
-- Experiencia mobile-first para fosa y escritorio denso para administracion.
-- Integracion de IA desde servidor, nunca desde cliente.
-- Monorepo TypeScript para compartir contratos entre frontend, backend e infraestructura.
+**Functional Requirements:**
+El sistema exige una arquitectura robusta para soportar una máquina de estados determinista de Órdenes de Trabajo (OT) con inmutabilidad blanda (modificaciones post-cierre reservadas al ADMIN generan un Audit Log). Incluye una aplicación de escritorio para gestión administrativa (con catálogo de servicios y KPIs) y una PWA móvil para operarios en campo con entrada de datos vía Web Speech API. La integración asincrónica con Gemini API está centralizada en el backend para normalizar diagnósticos y predecir próximos servicios.
 
-## 2. Architecture Goals
+**Non-Functional Requirements:**
+- **Seguridad Multi-Tenant:** Aislamiento estricto de datos mediante `tenant_id` (Custom Claims y Firestore Rules).
+- **Validación Estricta:** Uso de schemas (Zod) tanto en frontend como backend para prevenir transiciones inválidas y corrupción de datos.
+- **UX/Rendimiento:** Soporte de Dark/Light mode, componentes accesibles (touch targets grandes), y tiempos de respuesta sub-segundo para listados operativos.
 
-- **Seguridad multi-tenant:** ningun dato puede consultarse o modificarse si el `taller_id` del usuario no coincide con el recurso.
-- **Trazabilidad operativa:** cada OT conserva estado, diagnostico, presupuesto, pagos, kilometraje y cierre.
-- **Inmutabilidad historica:** una OT `ENTREGADO` queda bloqueada para updates y deletes.
-- **Velocidad de operacion:** recepcion registra vehiculos rapido; mecanico opera desde celular con una vista reducida.
-- **Control humano de comunicaciones:** WhatsApp se abre con texto pre-cargado; el servidor no envia mensajes automaticamente.
-- **Base extensible:** soportar futuro modelo comercial con planes/asientos sin contaminar el MVP.
+**Scale & Complexity:**
+El proyecto requiere una infraestructura SaaS moderna capaz de garantizar separación de datos y procesos asíncronos confiables para la IA.
 
-## 3. System Context
+- Primary domain: Web / API Backend / Serverless
+- Complexity level: Medium-High
+- Estimated architectural components: Frontend App (React PWA), API Gateway/Business Logic (Fastify), IAM/DB (Firebase), AI Integration Layer, Audit Service.
 
-```mermaid
-flowchart LR
-  Admin[Admin / Recepcion<br/>Desktop] --> FE[React App]
-  Mec[Mecanico<br/>Mobile Fosa] --> FE
-  FE --> API[Fastify API]
-  FE --> Auth[Firebase Auth]
-  API --> Auth
-  API --> FS[(Firestore)]
-  API --> Gemini[Gemini API]
-  API --> WA[WhatsApp Web URL<br/>semi-manual]
-  FS --> Rules[Firestore Rules<br/>tenant + immutability]
+### Technical Constraints & Dependencies
+
+- Operación completamente dependiente de conexión a internet para el MVP (sin modo offline).
+- Gemini API consumida exclusivamente desde el backend por seguridad (API keys protegidas).
+- Integración con Firebase (Auth + Firestore) impone restricciones en el modelado de datos NoSQL y reglas de seguridad declarativas.
+- Frontend debe desplegarse en Vercel y Backend en Google Cloud Run / Functions Gen 2.
+
+### Cross-Cutting Concerns Identified
+
+- Aislamiento y validación por `tenant_id` en cada request y query a la DB.
+- Control de Accesos Basado en Roles (RBAC: Admin, Recepción, Operario).
+- Auditoría de datos históricos (Audit Log para OTs editadas post-cierre).
+- Manejo de estados de carga y errores para llamadas asíncronas de Inteligencia Artificial en el frontend.
+
+## Starter Template Evaluation
+
+### Primary Technology Domain
+
+Web Application (React PWA) + Serverless API (Fastify) basado en el análisis de los requisitos del proyecto.
+
+### Starter Options Considered
+
+- **Custom PNPM Workspace Monorepo**: Permite orquestar un monorepo ligero con un paquete compartido (`shared`) para schemas de Zod, una app frontend (`frontend` con Vite + React) y una app backend (`backend` con Fastify).
+- **Turborepo Custom Setup (npx create-turbo@latest)**: Boilerplate estándar de Vercel para monorepos, pero con cierta sobrecarga en la orquestación.
+- **riipandi/fuelstack**: Un boilerplate de monorepo comunitario que incluye Fastify, Drizzle y Vite React, aunque suma dependencias no requeridas para nuestro MVP con Firebase.
+
+### Selected Starter: Custom PNPM Workspace Monorepo
+
+**Rationale for Selection:**
+Dado que necesitamos una separación clara entre el frontend (PWA en Vercel) y el backend (Fastify en Cloud Run), pero compartiendo schemas de validación estricta (Zod) para la API y la base de datos (Firestore), un monorepo gestionado nativamente con PNPM Workspaces es la solución más limpia. Nos permite máxima flexibilidad sin estar atados a un boilerplate comunitario desactualizado y ya coincide con la inicialización existente en el proyecto.
+
+**Initialization Command:**
+
+```bash
+# Estructura base de pnpm workspaces pre-inicializada
+pnpm init
+# El workspace se gestiona a través de pnpm-workspace.yaml
 ```
 
-## 4. Technology Decisions
+**Architectural Decisions Provided by Starter:**
 
-### ADR-001: Monorepo TypeScript con pnpm
+**Language & Runtime:**
+TypeScript estricto en todos los paquetes, sobre entorno Node.js.
 
-**Decision:** usar monorepo con `pnpm`, TypeScript compartido y paquetes separados para frontend, backend, contratos compartidos, infraestructura y pruebas.
+**Styling Solution:**
+Vanilla CSS (según guías de desarrollo web) o Tailwind (si se requiere explícitamente), empaquetado vía Vite.
 
-**Rationale:** el PRD exige frontend React, backend Fastify, Firestore rules, tests y contratos compartidos. Un monorepo reduce drift entre tipos, validaciones y estados de OT.
+**Build Tooling:**
+PNPM Workspaces para resolución simlink local. Vite para el bundle del frontend y TypeScript (`tsc` o `tsup`) para el build del backend.
 
-**Consequences:**
+**Testing Framework:**
+Vitest, optimizado para entornos basados en Vite a lo largo de todo el monorepo.
 
-- `shared` sera la fuente de tipos, enums y schemas.
-- El backend y el frontend importaran contratos desde `shared`.
-- CI debera ejecutar lint, typecheck, tests y build desde raiz.
+**Code Organization:**
+Estructura clara en tres dominios principales:
+- `frontend/`: Aplicación React PWA orientada a operarios y admin.
+- `backend/`: API RESTful con Fastify.
+- `shared/`: Modelos de datos, Schemas de Zod y utilidades compartidas.
 
-### ADR-002: React 19 + Vite + React Router
+**Development Experience:**
+Compartición de tipos, modelos e interfaces de la IA en tiempo real sin necesidad de publicar paquetes, previniendo errores de integración entre el servidor y el cliente.
 
-**Decision:** implementar el frontend con React 19, Vite, React Router DOM v7, Tailwind CSS, TanStack Query, React Hook Form y Zod.
+**Note:** Project initialization using this command should be the first implementation story.
 
-**Rationale:** el producto combina pantallas administrativas densas con una experiencia movil de fosa. Vite y React Router permiten rutas claras; TanStack Query simplifica cache e invalidaciones; Zod y React Hook Form dan formularios confiables para recepcion y presupuestos.
+## Step 4: Core Architectural Decisions
 
-**Consequences:**
+**Decisión Fundamental (Firebase Serverless Model):**
+Se adopta el modelo `proyecto_arquitectura_base.md` (Mens MVP) adaptado al dominio de Órdenes de Trabajo.
 
-- Rutas protegidas por rol: `/dashboard`, `/clientes`, `/vehiculos`, `/ordenes`, `/alertas`, `/admin`, `/fosa`.
-- El mecanico autenticado debe ser redirigido a `/fosa`.
-- Los formularios de cliente, vehiculo, OT, presupuesto y cierre usan schemas compartidos.
+**1. Stack Tecnológico y Hosting:**
+- **Frontend:** React 18 + TypeScript + Vite + React Router (PWA orientada a operarios y admin).
+- **Backend:** Firebase Cloud Functions (Node.js, TypeScript) para la lógica de negocio.
+- **Base de Datos:** Cloud Firestore (NoSQL) para almacenamiento de OTs, clientes, técnicos, tenants.
+- **Autenticación:** Firebase Authentication (Email/Password) + Firestore para Roles (Custom Claims o colección de roles).
+- **Hosting:** Firebase Hosting para servir la PWA.
 
-### ADR-003: Fastify como API Gateway seguro
+**2. Estructura del Repositorio:**
+- Monorepo: `frontend/` (pnpm) y `backend/functions/` (npm).
+- Uso intensivo de Firebase Local Emulator Suite para desarrollo local.
 
-**Decision:** usar Fastify en Node.js/TypeScript como backend intermedio.
+**3. Reglas de Negocio y Seguridad (Firestore Rules):**
+- **Multi-tenant:** Aislamiento de datos mediante `tenant_id`, garantizado por Firestore Rules.
+- **Trazabilidad:** Historial inmutable de estados y asignaciones de Órdenes de Trabajo. Modificaciones generan registros de auditoría.
+- **Seguridad:** Evaluada en el backend basada en el rol del usuario autenticado (Admin, Técnico, Operador).
 
-**Rationale:** reglas como transiciones de estado, uso de Gemini, cierre inmutable, generacion de recordatorios y Custom Claims no deben vivir en el cliente.
+## Step 5: Implementation Patterns & Consistency Rules
 
-**Consequences:**
+**1. Nomenclatura (Naming Conventions):**
+- **Base de Datos (Firestore):** Uso de `snake_case` para nombres de colecciones y campos (ej. `work_orders`, `tenant_id`, `created_at`). Las interfaces de TypeScript mantendrán esta nomenclatura para evitar transformaciones innecesarias, a menos que se abstraigan en capas de servicio.
+- **Colecciones:** Nombres en plural.
+- **Componentes React:** `PascalCase` para archivos y nombres de componentes.
 
-- Toda mutacion critica pasa por backend.
-- Firestore Admin SDK se usa solo en servidor.
-- El cliente no llama Gemini directamente.
-- Las respuestas de error deben mapearse a casos de negocio: `403 tenant mismatch`, `400 invalid transition`, `409 delivered order immutable`.
+**2. Estructura de Colecciones (Flat Collections):**
+- **Modelo Plano:** Colecciones raíz separadas unidas por IDs relacionales (Foreign Keys) en lugar de subcolecciones anidadas profundamente. Esto facilita consultas cruzadas e índices (ej. `work_orders` tiene un `tenant_id` y `client_id`).
 
-### ADR-004: Firebase Auth + Custom Claims
+**3. Trazabilidad Inmutable (Append-only / Event Sourcing simplificado):**
+- **Sin Mutaciones Destructivas:** Los cambios críticos (como avance de estado en una OT o agregado de notas) se manejan agregando un registro nuevo en una colección vinculante (ej. `work_order_events`) para mantener un historial auditable perfecto.
 
-**Decision:** autenticar con Firebase Auth y guardar `taller_id` y `rol` en Custom Claims.
+**4. Manejo de Estado y Datos Remotos (Data Fetching):**
+- **Single Source of Truth:** Preferir listeners en tiempo real (`onSnapshot`) de Firestore para el estado vivo (ej. OTs activas), encapsulados en Custom Hooks.
+- **Mutaciones Complejas:** Deben realizarse mediante Firebase Callable Functions, no directamente desde el SDK del frontend, garantizando así validaciones seguras del lado del servidor.
 
-**Rationale:** el PRD requiere aislamiento por tenant y RBAC. Custom Claims permiten validar identidad en frontend, backend y Firestore Rules.
+**5. Aislamiento Multi-tenant:**
+- Regla inquebrantable: Todo documento debe poseer un `tenant_id`. Las Reglas de Seguridad de Firestore bloquean automáticamente cualquier operación si el `tenant_id` del documento no coincide con el del token del usuario (inyectado vía Custom Claims).
 
-**Consequences:**
+## Step 6: Project Structure & Boundaries
 
-- Roles MVP: `ADMIN`, `RECEPCION`, `MECANICO`.
-- La creacion de tenants y usuarios iniciales sera manual por script/admin en MVP.
-- Cambios de rol requieren refresh de token.
+La estructura física del proyecto adopta el modelo de Monorepo Serverless de Mens, segregando claramente las responsabilidades.
 
-### ADR-005: Firestore como base documental multi-tenant
-
-**Decision:** usar Firestore con colecciones top-level y campo obligatorio `taller_id` en cada documento de dominio.
-
-**Rationale:** Firestore encaja con datos documentales de OT, historial, clientes, vehiculos y alertas. El campo `taller_id` simplifica queries por tenant y reglas de seguridad.
-
-**Consequences:**
-
-- Todos los documentos de dominio incluyen `taller_id`, `created_at`, `updated_at`.
-- Los indices deben versionarse en `infra/firestore.indexes.json`.
-- Las rules deben bloquear lecturas/escrituras cross-tenant.
-- Las OTs `ENTREGADO` no admiten update/delete.
-
-### ADR-006: Gemini solo desde backend
-
-**Decision:** centralizar Gemini en endpoints backend.
-
-**Rationale:** protege API keys, permite auditar prompts, aplicar rate limits y evitar que mecanicos o recepcionistas envien contenido fuera del flujo.
-
-**Consequences:**
-
-- Endpoints: `POST /api/ai/translate-diagnosis`, `POST /api/ai/generate-reminder`.
-- Persistir prompt version, input resumido y output aprobado cuando aplique.
-- Los mensajes generados requieren revision humana antes de WhatsApp.
-
-### ADR-007: WhatsApp semi-manual
-
-**Decision:** no integrar envio automatico por API en el MVP. El frontend genera URL `https://wa.me/{telefono}?text={mensaje}`.
-
-**Rationale:** el PRD excluye envios desatendidos para mantener control humano y reducir errores.
-
-**Consequences:**
-
-- El servidor puede generar/copiar texto, pero no dispara mensajes.
-- Las alertas deben tener boton de accion; el operador decide enviar.
-- Se registra estado de recordatorio como `PENDIENTE` o `ENVIADO_MANUAL`.
-
-## 5. Repository Structure
-
+**Árbol de Directorios Base:**
 ```text
-TallerMec/
-  frontend/
-    src/
-      components/
-        layouts/
-        tallerflow/
-      features/
-        auth/
-        dashboard/
-        clientes/
-        vehiculos/
-        ordenes/
-        fosa/
-        alertas/
-        admin/
-      lib/
-      routes/
-      stores/
-      styles/
-  backend/
-    src/
-      modules/
-        auth/
-        tenants/
-        clients/
-        vehicles/
-        work-orders/
-        reminders/
-        ai/
-        dashboard/
-      plugins/
-      server.ts
-  shared/
-    src/
-      schemas/
-      types/
-      constants/
-  infra/
-    firebase.json
-    firestore.rules
-    firestore.indexes.json
-    emulators/
-  e2e/
-  docs/
-    adr/
-    runbooks/
-  scripts/
+/
+├── frontend/                  # React PWA (Vite, TypeScript) - pnpm
+│   ├── src/
+│   │   ├── config/            # firebaseConfig.ts (Emulators support)
+│   │   ├── components/        # UI Compartida (PascalCase)
+│   │   ├── hooks/             # Encapsulación de Listeners y Mutaciones
+│   │   ├── pages/             # Vistas (AdminDashboard, TechnicianView)
+│   │   ├── services/          # Wrappers para llamadas a Cloud Functions
+│   │   └── types/             # Interfaces de Modelos (Base de Datos)
+│   └── package.json
+├── backend/
+│   └── functions/             # Firebase Cloud Functions (Node.js, TypeScript) - npm
+│       ├── src/
+│       │   ├── api/           # Exportación de Callable Functions
+│       │   ├── core/          # Reglas de negocio (ej. transiciones de estado de OTs)
+│       │   └── types/         # Interfaces compartidas (linkeadas/copiadas)
+│       └── package.json
+├── firebase.json              # Config de Hosting, Functions y Emuladores
+├── firestore.rules            # Seguridad estricta multi-tenant
+├── firestore.indexes.json     # Índices compuestos de BD
+└── pnpm-workspace.yaml        # Monorepo setup
 ```
 
-## 6. Domain Model
+**Mapeo de Requerimientos a la Estructura:**
+- **App de Técnicos (Offline-first):** `frontend/src/pages/TechnicianView/` apoyado por la caché del SDK de Firebase.
+- **Auditoría e Inmutabilidad:** La lógica para el avance de estados y registro de eventos vivirá exclusivamente en el backend (`backend/functions/src/core/`), no exponiendo mutaciones destructivas al frontend.
 
-### Tenant
+## Step 7: Architecture Validation & Completion
 
-- `id`
-- `nombre`
-- `estado`
-- `configuracion_mantenimiento`
-- `created_at`
-- `updated_at`
+La arquitectura ha sido validada contra los requerimientos del producto:
 
-### Usuario
+**1. Coherencia Técnica (Compatibilidad):** ✅
+- La integración de React 18 (Vite) con el SDK de Firebase asegura soporte offline (PWA) de alto rendimiento.
+- La separación de `pnpm` para el frontend y `npm` para `functions/` mitiga conflictos con el CLI de Firebase durante los despliegues.
+- El Firebase Emulator Suite proporciona un entorno local sin riesgos.
 
-- Firebase Auth UID como identidad primaria.
-- Claims: `taller_id`, `rol`.
-- Documento perfil opcional: nombre, email, telefono, estado.
+**2. Cobertura de Requerimientos (PRD):** ✅
+- **SaaS Multi-tenant:** Soportado de forma nativa e inviolable mediante la inyección del `tenant_id` en Firestore Security Rules.
+- **Offline-First:** Soportado por la persistencia nativa del Firebase JS SDK y Service Workers generados por Vite.
+- **Trazabilidad (Eventos):** La inmutabilidad de la base de datos (event sourcing simplificado) resuelve el rastreo de eventos críticos en las Órdenes de Trabajo.
+- **Roles y Permisos:** Gobernados por Firebase Auth Custom Claims, validados siempre en el backend.
 
-### Cliente
-
-- `id`
-- `taller_id`
-- `nombre`
-- `apellido`
-- `direccion`
-- `telefono`
-- `cuil_t`
-- `email`
-- `created_at`
-- `updated_at`
-
-### Vehiculo
-
-- `id` recomendado: patente normalizada por tenant, por ejemplo `{taller_id}_{patente}`.
-- `taller_id`
-- `cliente_id`
-- `patente`
-- `marca`
-- `modelo`
-- `anio`
-- `tipo`
-- `chasis`
-- `motor`
-- `color`
-- `aseguradora`
-- `seguro_vencimiento`
-- `created_at`
-- `updated_at`
-
-### Orden de Trabajo
-
-- `id`
-- `numero`
-- `taller_id`
-- `cliente_id`
-- `vehiculo_id`
-- `patente`
-- `mecanico_id`
-- `estado`
-- `km_ingreso`
-- `km_salida`
-- `combustible`
-- `checklist_ingreso`
-- `falla_declarada`
-- `diagnostico_fosa`
-- `diagnostico_formal`
-- `repuestos`
-- `mano_obra`
-- `tareas`
-- `total_presupuestado`
-- `total_pagado`
-- `saldo`
-- `fecha_ingreso`
-- `fecha_prometida`
-- `fecha_entrega`
-- `delivered_at`
-- `locked`
-- `created_at`
-- `updated_at`
-
-### Recordatorio
-
-- `id`
-- `taller_id`
-- `cliente_id`
-- `vehiculo_id`
-- `orden_origen_id`
-- `tipo_servicio`
-- `km_base`
-- `km_limite`
-- `fecha_base`
-- `fecha_limite`
-- `estado`
-- `mensaje_generado`
-- `generated_by_ai`
-- `sent_at`
-- `created_at`
-- `updated_at`
-
-## 7. Firestore Collections
-
-```text
-tenants/{tenantId}
-users/{uid}
-clients/{clientId}
-vehicles/{vehicleId}
-workOrders/{workOrderId}
-reminders/{reminderId}
-auditLogs/{auditLogId}
-serviceCatalog/{serviceId}
-```
-
-Notas:
-
-- Aunque `tenants/{tenantId}/...` reduce el riesgo visual de cross-tenant, el PRD exige `taller_id` en entidades. Se mantiene `taller_id` como campo obligatorio incluso si en el futuro se decide anidar colecciones.
-- Para MVP, colecciones top-level con indices compuestos por `taller_id` facilitan dashboards y busquedas.
-
-## 8. Work Order State Machine
-
-```mermaid
-stateDiagram-v2
-  [*] --> RECIBIDO
-  RECIBIDO --> DIAGNOSTICADO: mecanico envia diagnostico
-  DIAGNOSTICADO --> PRESUPUESTADO: recepcion carga presupuesto
-  PRESUPUESTADO --> RECHAZADO: cliente no aprueba
-  PRESUPUESTADO --> APROBADO: cliente aprueba
-  APROBADO --> EN_REPARACION: mecanico inicia
-  EN_REPARACION --> PRESUPUESTADO: requiere nuevo presupuesto
-  EN_REPARACION --> LISTO: tareas completas + control
-  LISTO --> ENTREGADO: km salida + cierre
-  RECHAZADO --> [*]
-  ENTREGADO --> [*]
-```
-
-Reglas:
-
-- No se permiten saltos ni retrocesos generales.
-- `PRESUPUESTADO` puede actualizar presupuesto antes de `APROBADO`.
-- `ENTREGADO` marca `locked = true`.
-- Cierre requiere `km_salida`, `total_pagado`/saldo y fecha de entrega.
-- Al cerrar, se generan recordatorios segun servicios realizados.
-
-## 9. API Surface
-
-### Auth / Session
-
-- `GET /api/me`
-- `POST /api/admin/users`
-- `PATCH /api/admin/users/:uid/role`
-
-### Clientes y Vehiculos
-
-- `GET /api/clients`
-- `POST /api/clients`
-- `GET /api/vehicles?patente=`
-- `POST /api/vehicles`
-- `GET /api/vehicles/:id/timeline`
-
-### Ordenes de Trabajo
-
-- `GET /api/work-orders`
-- `POST /api/work-orders`
-- `GET /api/work-orders/:id`
-- `PATCH /api/work-orders/:id`
-- `POST /api/work-orders/:id/transition`
-- `POST /api/work-orders/:id/diagnosis`
-- `POST /api/work-orders/:id/budget`
-- `POST /api/work-orders/:id/complete-task`
-- `POST /api/work-orders/:id/deliver`
-
-### Fosa
-
-- `GET /api/fosa/work-orders`
-- `POST /api/fosa/work-orders/:id/send-diagnosis`
-- `POST /api/fosa/work-orders/:id/start-repair`
-- `POST /api/fosa/work-orders/:id/mark-ready`
-
-### IA y Alertas
-
-- `POST /api/ai/translate-diagnosis`
-- `POST /api/ai/generate-reminder`
-- `GET /api/reminders?windowDays=15`
-- `POST /api/reminders/:id/mark-sent`
-
-### Dashboard
-
-- `GET /api/dashboard/summary`
-- `GET /api/dashboard/revenue-breakdown`
-
-## 10. Security Model
-
-- Backend valida Firebase ID Token en cada request protegida.
-- Middleware deriva `request.user = { uid, taller_id, rol }`.
-- Cada query de Firestore filtra por `taller_id`.
-- Cada mutacion verifica permisos por rol y pertenencia al tenant.
-- Firestore Rules refuerzan aislamiento cuando el cliente acceda directo a lecturas permitidas.
-- Operaciones privilegiadas usan Admin SDK solo desde backend.
-- Gemini API key vive en variables de entorno del backend.
-
-Permisos principales:
-
-| Recurso | ADMIN | RECEPCION | MECANICO |
-| --- | --- | --- | --- |
-| Usuarios | CRUD tenant | No | No |
-| Clientes/Vehiculos | CRUD | CRUD | Lectura limitada OT asignada |
-| OT | Completo | Completo operativo | Solo asignadas y estados permitidos |
-| Presupuestos/Costos | Si | Si | No |
-| Diagnostico Fosa | Ver/editar segun estado | Ver/editar segun estado | Crear en OT asignada |
-| Alertas | Si | Si | No |
-| Dashboard financiero | Si | No o limitado | No |
-
-## 11. Validation and Schemas
-
-`shared` define:
-
-- `WorkOrderStatus`.
-- `Role`.
-- Schemas de cliente, vehiculo, OT, presupuesto, transicion, cierre y recordatorio.
-- Normalizador de patente: uppercase, sin guiones ni espacios.
-- Validadores de telefono local para WhatsApp.
-- Helpers de dinero como centavos enteros para evitar errores de flotantes.
-
-## 12. UI Architecture
-
-Principios desde `plantilla-arquitectura-look-and-feel.md`:
-
-- Design tokens en `frontend/src/styles/tokens.css`.
-- Tailwind consume colores semanticos: `canvas`, `surface`, `ink`, `line`, `accent`, `success`, `warning`, `danger`.
-- Componentes propios en `frontend/src/components/tallerflow`.
-- Features por dominio, no por tipo tecnico.
-- No usar librerias base profundas directamente desde features si hay wrappers del design system.
-
-Pantallas MVP:
-
-- Login.
-- Dashboard recepcion/admin.
-- Busqueda por patente.
-- Alta/edicion cliente.
-- Alta/edicion vehiculo.
-- Crear OT.
-- Detalle OT con timeline y estado.
-- Presupuesto y reporte formal.
-- Ficha longitudinal por patente.
-- Fosa mobile.
-- Alertas de mantenimiento.
-- Admin usuarios/configuracion.
-
-## 13. Data From Loaded Docs
-
-Los PDFs cargados muestran campos reales que deben entrar al modelo MVP:
-
-- Numero de OT.
-- Estado operacional (`ACEPTADO`, `LISTO`) a mapear contra estados TallerFlow.
-- Datos de cliente: nombre, direccion, telefono, CUIL/T, email.
-- Datos de vehiculo: dominio, marca, modelo, anio, tipo, km, chasis, motor, color, combustible, aseguradora, vencimiento.
-- Checklist: tuerca de seguridad, matafuego, rueda de auxilio, GNC, corta corriente, estereo.
-- Falla declarada/trabajos solicitados.
-- Mano de obra.
-- Repuestos con codigo, descripcion, cantidad, precio y total.
-- Informe tecnico.
-- Pagos: costo de reparacion, anticipo/pago, saldo.
-- Proximo service por kilometraje.
-
-## 14. Deployment
-
-- Frontend: Vercel.
-- Backend: Google Cloud Run o Cloud Run Functions Gen 2.
-- Auth/DB: Firebase Auth + Firestore.
-- Local: Firebase Emulators + backend Fastify local + Vite.
-- Secrets: variables gestionadas por plataforma, nunca en repo.
-
-## 15. Testing Strategy
-
-- Unit tests para schemas, normalizacion de patente, money helpers y state machine.
-- Tests backend para RBAC, tenant isolation, transiciones y cierre inmutable.
-- Firestore Rules tests para cross-tenant y bloqueo `ENTREGADO`.
-- Component tests para formularios, fosa mobile y alertas.
-- E2E para:
-  - ingreso de vehiculo existente por patente;
-  - diagnostico de fosa;
-  - presupuesto + reporte IA mockeado;
-  - aprobacion + reparacion + listo;
-  - entrega + generacion de recordatorios;
-  - intento cross-tenant bloqueado.
-
-## 16. Operational Runbooks Required
-
-- Provisioning de tenant piloto.
-- Alta de usuarios y asignacion de Custom Claims.
-- Rotacion de Gemini API key.
-- Backup/export Firestore.
-- Restore de tenant.
-- Revision de auditoria de OT entregada.
-- Manejo de errores de IA y fallback manual.
-
-## 17. Risks and Mitigations
-
-| Risk | Mitigation |
-| --- | --- |
-| Cross-tenant data leak | Claims + middleware + Firestore Rules + tests |
-| OT cerrada modificable accidentalmente | `locked`, rules y backend guard |
-| Prompt IA genera texto incorrecto | revision humana, versionado de prompt y no envio automatico |
-| Datos monetarios inconsistentes | enteros en centavos y calculos backend |
-| Mecanico ve precios o alertas | rutas y endpoints separados por rol |
-| Firestore queries sin indices | versionar indexes desde el inicio |
-| PDFs/ordenes existentes tienen formatos variables | no automatizar migracion en MVP; usar campos flexibles de observacion |
-
-## 18. Open Architecture Questions
-
-- Confirmar si el frontend leera Firestore directamente para vistas simples o todo pasara por Fastify. Recomendacion MVP: mutaciones criticas siempre por Fastify; lecturas pueden ser por API para reducir superficie.
-- Confirmar formato exacto de numeracion de OT por tenant. Recomendacion MVP: contador transaccional por `taller_id`.
-- Confirmar si `RECEPCION` ve dashboard financiero completo o solo operativo. Recomendacion MVP: financiero completo solo `ADMIN`.
-
-## 19. Definition of Done for Architecture
-
-- Decisiones tecnicas principales documentadas.
-- Modelo de dominio derivado de PRD y PDFs.
-- State machine explicitada.
-- API inicial definida.
-- Seguridad multi-tenant y RBAC definidos.
-- Testing y despliegue definidos.
-- Riesgos y runbooks iniciales listados.
+**3. Riesgos Mitigados:**
+- Riesgo de Vendor Lock-in (Firebase) asumido a favor de "Time to Market" acelerado, aislando la lógica core para facilitar posibles migraciones futuras a bases de datos relacionales si fuera necesario a largo plazo.
