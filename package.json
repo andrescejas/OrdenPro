@@ -1,6 +1,9 @@
 {
-    "name": "@tallerflow/shared",
-    "version": "0.1.0",
-    "private": true,
-    "scripts": {}
+  "name": "orden-trabajo-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm -F frontend dev",
+    "build": "pnpm -r build"
+  }
 }
