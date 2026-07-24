@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "pnpm -F frontend dev",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "emulators": "firebase emulators:start --import=./datos-locales --export-on-exit=./datos-locales"
   }
 }

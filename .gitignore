@@ -1,12 +1,15 @@
 # Dependencies
-/node_modules
-/.pnpm-store
+node_modules
+.pnpm-store
 
 # Build outputs
-/dist
-/.vite
+dist
+.vite
+lib
+_bmad-output
 
 # Logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -15,3 +18,6 @@ pnpm-debug.log*
 # Environment variables
 .env
 .env.*.local
+
+# Local Data
+datos-locales

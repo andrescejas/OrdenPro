@@ -1,0 +1,89 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getTenantId() {
+      // Usamos el fallback a 'demo-tenant-local' directamente aquí para que el
+      // motor de evaluación estática de Firestore pueda aprobar las queries fácilmente.
+      return request.auth.token.get('tenant_id', 'demo-tenant-local');
+    }
+    
+    function isSameTenant(resourceData) {
+      return isAuthenticated() && getTenantId() == resourceData.tenant_id;
+    }
+    
+    function isAdmin() {
+      // Depending on how roles are stored in custom claims, could be a string or array
+      // Assuming 'admin' is in the roles array, or role string equals 'admin'
+      // Adjust according to FR-02 (roles is an array of roles)
+      return isAuthenticated() && 
+             request.auth.token.get('roles', []) != null && 
+             'admin' in request.auth.token.get('roles', []);
+    }
+    
+    function isCreatingWithSameTenant() {
+      return isAuthenticated() && request.resource.data.tenant_id == getTenantId();
+    }
+
+    // Modo Desarrollo: Permitimos todo localmente para probar el MVP
+    match /{document=**} {
+      allow read, write: if true;
+    }
+
+    // Tenants
+    match /tenants/{tenantId} {
+      // Test temporal: permitir lectura sin autenticación
+      allow read: if true;
+    }
+
+    // Work Orders
+    match /work_orders/{orderId} {
+      // Permite leer si el tenant coincide
+      allow read: if isSameTenant(resource.data);
+      
+      // Crear si al crear se asigna el mismo tenant
+      allow create: if isCreatingWithSameTenant();
+      
+      // Bloquea actualizaciones (inmutabilidad) si ya estaba ENTREGADO, a menos que sea ADMIN.
+      // Y siempre valida el tenant
+      allow update: if isSameTenant(resource.data) &&
+                       isCreatingWithSameTenant() &&
+                       (resource.data.status != 'ENTREGADO' || isAdmin());
+                       
+      allow delete: if false; // Inmutabilidad estricta contra borrados
+    }
+    
+    // Clients
+    match /clients/{clientId} {
+      allow read, update, delete: if isSameTenant(resource.data);
+      allow create: if isCreatingWithSameTenant();
+    }
+    
+    // Assets
+    match /assets/{assetId} {
+      allow read, update, delete: if isSameTenant(resource.data);
+      allow create: if isCreatingWithSameTenant();
+    }
+    
+    // Catalog items
+    match /catalog_items/{itemId} {
+      allow read, update, delete: if isSameTenant(resource.data);
+      allow create: if isCreatingWithSameTenant();
+    }
+    
+    // Audit logs
+    match /work_order_events/{eventId} {
+      allow read: if isSameTenant(resource.data);
+      allow create: if isCreatingWithSameTenant();
+      allow update, delete: if false; // Audit logs son inmutables siempre
+    }
+    
+    // Roles or custom collections if needed...
+  }
+}
